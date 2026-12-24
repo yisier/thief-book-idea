@@ -75,6 +75,7 @@ public class SettingUi {
     public JLabel label5;
     public JTextField next;
     public JTextField bossKey;
+    public JCheckBox startInBossMode;
     public JTextField ttsKey;
     public JButton removeBookButton;
     public JButton addBookButton;
@@ -193,6 +194,16 @@ public class SettingUi {
         hotkeysPanel.add(ttsKeyLabel, ttsConstraints.xy(2, 11));
         hotkeysPanel.add(ttsKey, ttsConstraints.xy(4, 11, CellConstraints.FILL, CellConstraints.DEFAULT));
         installHotkeyCapture(ttsKey);
+
+        // 启动默认老板键：运行时给 Reader 面板追加一行，
+        // 不改 GUI Designer 生成代码（$$$setupUI$$$），保持 .form 与生成代码一致；
+        // 原第 5 行已有 4dlu 边距，补 2dlu 凑成标准 6dlu 行距，再追加底部 4dlu 边距
+        startInBossMode = new JCheckBox("Start in Boss Mode");
+        FormLayout readerLayout = (FormLayout) readerPanel.getLayout();
+        readerLayout.appendRow(new RowSpec("2dlu"));
+        readerLayout.appendRow(new RowSpec("center:default:noGrow"));
+        readerLayout.appendRow(new RowSpec("top:4dlu:noGrow"));
+        readerPanel.add(startInBossMode, new CellConstraints().xyw(2, 7, 5, CellConstraints.LEFT, CellConstraints.DEFAULT));
     }
 
     /**
@@ -249,6 +260,7 @@ public class SettingUi {
         lineCount.setSelectedItem(persistentState.getLineCount());
         lineSpace.setSelectedItem(persistentState.getLineSpace());
         bossKey.setText(persistentState.getBossKey());
+        startInBossMode.setSelected(persistentState.isStartInBossMode());
         ttsKey.setText(persistentState.getTtsKey());
         updateFontPreview();
     }
