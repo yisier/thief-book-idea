@@ -405,6 +405,10 @@ public class MainUi implements ToolWindowFactory, DumbAware {
             toolWindow.getContentManager().addContent(content);
             this.toolWindow = toolWindow;
             this.content = content;
+            // 若开启了启动默认老板键，先进入隐藏状态再触发刷新，避免刷新过程中短暂显示书本下拉框或占位文案
+            if (persistentState.isStartInBossMode()) {
+                toggleBoss();
+            }
             // 打开工具窗口时自动加载书本并恢复上次阅读进度，无需手动点刷新
             refresh();
 
@@ -506,7 +510,7 @@ public class MainUi implements ToolWindowFactory, DumbAware {
             } else {
                 bookSelector.setSelectedItem(selected);
             }
-            bookSelector.setVisible(persistentState.getBookPathList().size() > 1);
+            bookSelector.setVisible(!hide && persistentState.getBookPathList().size() > 1);
         } finally {
             updatingBookSelector = false;
         }
@@ -530,12 +534,13 @@ public class MainUi implements ToolWindowFactory, DumbAware {
      * 同时记录原始文本（含占位），供老板键隐藏/恢复时还原页面。
      **/
     private void setPageText(String content) {
-        // 老板键隐藏期间页面不覆盖"终端"伪装文案，否则后台刷新一完成就会把小说正文刷回来，
-        // 看起来就像老板键没生效（按钮仍然是隐藏状态，界面却又是小说）
+        // 老板键隐藏期间不渲染到界面，避免后台刷新覆盖"终端"伪装文案；
+        // 但仍更新 lastContent/temp，确保启动默认老板键或隐藏期间刷新完成后，解除老板键能恢复最新正文
+        lastContent = content;
         if (hide) {
+            temp = content;
             return;
         }
-        lastContent = content;
         Font font = resolveFont();
         textPane.setFont(font);
         SimpleAttributeSet attrs = new SimpleAttributeSet();
@@ -662,7 +667,7 @@ public class MainUi implements ToolWindowFactory, DumbAware {
             model.addElement(entry);
         }
         tocList.setModel(model);
-        tocPanel.setVisible(true);
+        tocPanel.setVisible(!hide);
     }
 
     /**
@@ -1131,7 +1136,7 @@ public class MainUi implements ToolWindowFactory, DumbAware {
 
             if (bookFile == null || bookFile.isEmpty()) {
                 totalLine = 0;
-                setPageText(temp);
+                setPageText("Thief-Book");
                 updatePageInfo();
                 updateTocPanel();
                 return;
