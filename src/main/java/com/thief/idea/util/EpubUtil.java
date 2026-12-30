@@ -24,9 +24,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * EPUB 电子书解析：基于 epublib 解析容器/OPF/spine 与目录（EPUB2 NCX、EPUB3 nav 均支持），
@@ -175,10 +177,24 @@ public class EpubUtil {
         List<TocEntry> result = new ArrayList<>();
         List<TOCReference> refs = book.getTableOfContents().getTocReferences();
         if (refs != null) {
-            TocLocator locator = new TocLocator(chapterStartLine, chapterLines, chapterHtml, firstKey);
+            List<String> allTitles = new ArrayList<>();
+            collectTitles(refs, allTitles);
+            TocLocator locator = new TocLocator(chapterStartLine, chapterLines, chapterHtml, firstKey, allTitles);
             collectToc(refs, 0, locator, result);
         }
         return result;
+    }
+
+    private static void collectTitles(List<TOCReference> refs, List<String> out) {
+        for (TOCReference ref : refs) {
+            String title = ref.getTitle();
+            if (title != null && !title.trim().isEmpty()) {
+                out.add(title);
+            }
+            if (ref.getChildren() != null && !ref.getChildren().isEmpty()) {
+                collectTitles(ref.getChildren(), out);
+            }
+        }
     }
 
     private static void collectToc(List<TOCReference> refs, int depth, TocLocator locator, List<TocEntry> out) {
@@ -226,12 +242,57 @@ public class EpubUtil {
          **/
         private int globalCursor = 0;
 
+        /**
+         * 目录项标题归一化集合，用于识别正文里的“目录页”章节
+         **/
+        private final Set<String> titleSet = new HashSet<>();
+
+        /**
+         * 书前/书中自带的目录页（正文里罗列了大量目录项标题的章节）：
+         * 按标题全书查找时必须跳过这些章节，否则每条目录项都会匹配到目录页上的同名行，
+         * 表现为点击目录只跳到最前面的目录页，而不是真正的章节
+         **/
+        private final Set<String> tocPageKeys = new HashSet<>();
+
         TocLocator(Map<String, Integer> chapterStartLine, Map<String, List<ExtractedLine>> chapterLines,
-                   Map<String, String> chapterHtml, String firstKey) {
+                   Map<String, String> chapterHtml, String firstKey, List<String> allTitles) {
             this.chapterStartLine = chapterStartLine;
             this.chapterLines = chapterLines;
             this.chapterHtml = chapterHtml;
             this.firstKey = firstKey;
+            for (String title : allTitles) {
+                String t = normalizeTitle(title);
+                if (!t.isEmpty()) {
+                    titleSet.add(t);
+                }
+            }
+            detectTocPages();
+        }
+
+        /**
+         * 一个章节里出现至少 3 条完全等于目录项标题的行，就视为目录页
+         **/
+        private void detectTocPages() {
+            if (titleSet.size() < 3) {
+                return;
+            }
+            for (Map.Entry<String, List<ExtractedLine>> entry : chapterLines.entrySet()) {
+                List<ExtractedLine> lines = entry.getValue();
+                if (lines == null) {
+                    continue;
+                }
+                Set<String> matched = new HashSet<>();
+                for (ExtractedLine line : lines) {
+                    String t = normalizeTitle(line.text);
+                    if (titleSet.contains(t)) {
+                        matched.add(t);
+                        if (matched.size() >= 3) {
+                            tocPageKeys.add(entry.getKey());
+                            break;
+                        }
+                    }
+                }
+            }
         }
 
         int resolve(String href, String title) {
@@ -270,21 +331,20 @@ public class EpubUtil {
                     return line;
                 }
             }
-            // 无片段（或片段定位失败）：按标题在全书内向后查找标题行
+            // 无片段（或片段定位失败）：优先在本章内按标题定位，命中直接返回；
+            // 找不到再退到全书按标题向后查找（跳过目录页），兼容 NCX 章节文件与标题范围对不上的书
             String t = normalizeTitle(title);
-            if (!t.isEmpty()) {
+            boolean isTocPage = tocPageKeys.contains(key);
+            if (!t.isEmpty() && !isTocPage) {
+                int local = findTitleLine(t, normalizedChapter(lines), 0);
+                if (local >= 0) {
+                    int line = start + local;
+                    advanceCursor(line);
+                    return line;
+                }
                 String[] global = globalLines();
                 int index = findTitleLine(t, global, globalCursor);
-                if (index < 0) {
-                    // 书名/课名在正文里被写错（如“Lesson 56”印成“Lesson 47”）时全书往后找不到，
-                    // 再在该目录项指向的章节内找一次；仍找不到就退回章首，绝不跨书往回跳
-                    int local = findTitleLine(t, normalizedChapter(lines), 0);
-                    if (local >= 0) {
-                        int line = start + local;
-                        advanceCursor(line);
-                        return line;
-                    }
-                } else {
+                if (index >= 0) {
                     globalCursor = index + 1;
                     return index;
                 }
@@ -326,7 +386,7 @@ public class EpubUtil {
                 String[] merged = new String[total];
                 for (Map.Entry<String, Integer> entry : chapterStartLine.entrySet()) {
                     List<ExtractedLine> lines = chapterLines.get(entry.getKey());
-                    if (lines == null) {
+                    if (lines == null || tocPageKeys.contains(entry.getKey())) {
                         continue;
                     }
                     int start = entry.getValue();
@@ -356,7 +416,7 @@ public class EpubUtil {
         }
         for (int i = Math.max(0, from); i < lines.length; i++) {
             String line = lines[i];
-            if (line.isEmpty()) {
+            if (line == null || line.isEmpty()) {
                 continue;
             }
             if (line.equals(title)) {
