@@ -1,7 +1,7 @@
 <idea-plugin>
   <id>com.thief.idea</id>
   <name>thief-book-idea</name>
-  <version>0.1.8</version>
+  <version>0.1.9</version>
   <vendor email="1340976576@qq.com" url="https://github.com/yisier/thief-book-idea">毅斯</vendor>
 
   <description>
@@ -40,6 +40,11 @@
 
   <change-notes>
     <![CDATA[
+      <h3>0.1.9</h3>
+      <ul>
+        <li>修复 EPUB 目录点击总是跳到书前目录页、到不了实际章节的问题</li>
+        <li>新增项目启动时默认启用老板键选项（感谢 @lfceky 的 PR #48）</li>
+      </ul>
       <h3>0.1.8</h3>
       <ul>
         <li>修复同时打开多个项目时，各项目阅读器状态互相覆盖、旧项目老板键失灵的问题（每个项目使用独立实例，感谢 @lfceky 的 PR #46）</li>
